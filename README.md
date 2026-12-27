@@ -28,7 +28,7 @@ Instead of configuring routing devices by hand through a manual CLI or heavy GUI
 ## 3. Directory Layout
  
 * `.github/workflows/bgp-ci.yml` — Automated CI testing workflow
-* `docs/NetDevOps-CI-CD-Documentation.pdf` — Complete reference PDF
+* [`NetDevOps-CI-CD-Documentation.pdf`](NetDevOps-CI-CD-Documentation.pdf) — Complete reference PDF
 * `topo.clab.yml` — Containerlab topology definition (not used by CI)
 * `data.yml` — Lab variables (ASNs, interfaces, neighbors)
 * `template.j2` — Jinja2 template for FRR BGP configuration
@@ -122,4 +122,5 @@ Route advertisement and ping reachability are manual steps and are not tested in
 **Diagnosis:** `show ip bgp summary` showed r1 expecting neighbor AS 65999, which does not match r2's AS in `data.yml`. The container logs did not explain the failure.
  
 **Fix:** `peer_as` for r1 must be 65002. The test branch was not merged.
+ 
  
