@@ -1,1 +1,17 @@
+name: Weekly Portfolio Check
 
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Every Monday at 9:00 AM EAT
+  workflow_dispatch:
+
+jobs:
+  check-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check README links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --verbose --no-progress './README.md'
+          fail: false
