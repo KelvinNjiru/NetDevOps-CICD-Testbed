@@ -2,7 +2,7 @@ routers:
   - name: r1
     bgp_as: 65001
     peer_ip: 10.0.0.20
-    peer_as: 65002
+    peer_as: 65999
 
   - name: r2
     bgp_as: 65002
