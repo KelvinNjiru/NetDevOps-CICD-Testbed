@@ -36,8 +36,18 @@ jobs:
       - name: Run NetDevOps Configuration Pipeline
         run: |
           python deploy.py
-
       - name: Verify BGP Peering State
         run: |
-          sleep 5
-          docker exec -t r1 vtysh -c "show ip bgp summary" | grep "10.0.0.20"
+          for attempt in $(seq 1 30); do
+            state=$(docker exec r1 vtysh -c "show ip bgp summary json" \
+              | jq -r '.ipv4Unicast.peers["10.0.0.20"].state // "missing"') || state="error"
+            echo "Attempt $attempt: BGP state is $state"
+            if [ "$state" = "Established" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "BGP session did not reach Established"
+          docker exec r1 vtysh -c "show ip bgp summary"
+          docker compose logs
+          exit 1
