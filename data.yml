@@ -3,8 +3,10 @@ routers:
     bgp_as: 65001
     peer_ip: 10.0.0.20
     peer_as: 65002
+    lan: 10.0.1.0/24
 
   - name: r2
     bgp_as: 65002
     peer_ip: 10.0.0.10
     peer_as: 65001
+    lan: 10.0.2.0/24

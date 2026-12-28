@@ -1,27 +1,55 @@
+x-router: &router
+  image: frrouting/frr:latest
+  privileged: true
+  sysctls:
+    net.ipv4.ip_forward: "1"
+
+x-host: &host
+  image: alpine:3.20
+  cap_add: [NET_ADMIN]
+
+# Lets traffic cross the lab subnets through r1 and r2 (needs Docker 28 or newer)
+x-net: &net
+  driver: bridge
+  driver_opts:
+    com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected
+
 services:
   r1:
-    image: frrouting/frr:latest
+    <<: *router
     container_name: r1
-    privileged: true
     networks:
-      peering_net:
-        ipv4_address: 10.0.0.10
-    stdin_open: true
-    tty: true
+      peering_net: { ipv4_address: 10.0.0.10 }
+      client_net: { ipv4_address: 10.0.1.2 }
 
   r2:
-    image: frrouting/frr:latest
+    <<: *router
     container_name: r2
-    privileged: true
     networks:
-      peering_net:
-        ipv4_address: 10.0.0.20
-    stdin_open: true
-    tty: true
+      peering_net: { ipv4_address: 10.0.0.20 }
+      server_net: { ipv4_address: 10.0.2.2 }
+
+  client:
+    <<: *host
+    container_name: client
+    command: sh -c "ip route add 10.0.2.0/24 via 10.0.1.2 && sleep infinity"
+    networks:
+      client_net: { ipv4_address: 10.0.1.10 }
+
+  server:
+    <<: *host
+    container_name: server
+    command: sh -c "ip route add 10.0.1.0/24 via 10.0.2.2 && sleep infinity"
+    networks:
+      server_net: { ipv4_address: 10.0.2.10 }
 
 networks:
   peering_net:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 10.0.0.0/24
+    <<: *net
+    ipam: { config: [{ subnet: 10.0.0.0/24 }] }
+  client_net:
+    <<: *net
+    ipam: { config: [{ subnet: 10.0.1.0/24 }] }
+  server_net:
+    <<: *net
+    ipam: { config: [{ subnet: 10.0.2.0/24 }] }
