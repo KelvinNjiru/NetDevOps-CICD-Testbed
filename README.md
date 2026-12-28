@@ -12,7 +12,7 @@ Instead of configuring routing devices by hand through a manual CLI or heavy GUI
 ### Core Objectives
 * **Data-Driven Configuration:** Decouple environment-specific parameters (ASNs, interfaces, neighbor IPs) from raw syntax using YAML and Jinja2 templates.
 * **Programmatic Deployment:** Execute Python scripts to dynamically assemble and inject router configurations into active Linux containers.
-* **Automated Network Validation:** Use GitHub Actions to spin up the topology, and check that the BGP session reaches Established on pushes and pull requests to `main`.
+* **Automated Network Validation:** Use GitHub Actions to spin up the topology, and check BGP routing and client-to-server reachability on pushes and pull requests to `main`.
  
 ---
  
@@ -20,7 +20,7 @@ Instead of configuring routing devices by hand through a manual CLI or heavy GUI
 * **Routing Engine:** FRRouting (FRR running bgpd and zebra)
 * **Virtualization & Environment:** Docker, Docker Compose, Linux virtual network namespaces
 * **Automation & Scripting:** Python 3, Jinja2, PyYAML
-* **Networking Protocols:** Border Gateway Protocol (eBGP between AS 65001 and AS 65002), TCP/IP (Port 179), ICMP (manual testing)
+* **Networking Protocols:** Border Gateway Protocol (eBGP between AS 65001 and AS 65002), TCP/IP (Port 179), ICMP (reachability test in CI)
 * **Continuous Integration:** GitHub Actions
  
 ---
@@ -28,12 +28,12 @@ Instead of configuring routing devices by hand through a manual CLI or heavy GUI
 ## 3. Directory Layout
  
 * `.github/workflows/bgp-ci.yml` — Automated CI testing workflow
-* [`NetDevOps-CI-CD-Documentation.pdf`](NetDevOps-CI-CD-Documentation.pdf) — Complete reference PDF
+* [`NetDevOps-CI-CD-Documentation.pdf`](NetDevOps-CI-CD-Documentation.pdf) — Reference PDF (may not cover the client and server)
 * `topo.clab.yml` — Containerlab topology definition (not used by CI)
-* `data.yml` — Lab variables (ASNs, interfaces, neighbors)
+* `data.yml` — Lab variables (ASNs, neighbors, advertised subnets)
 * `template.j2` — Jinja2 template for FRR BGP configuration
 * `deploy.py` — Python automation script
-* `docker-compose.yml` — Multi-router container definitions
+* `docker-compose.yml` — Routers, client, server and lab networks
 * `.gitignore` — Files excluded from git
 * `README.md` — Lab overview and runbook
  
@@ -42,11 +42,17 @@ Instead of configuring routing devices by hand through a manual CLI or heavy GUI
 ## 4. Testbed Runbook & Commands
  
 ### Step 1: Launch Container Topology
-Start the two FRR router instances (r1 and r2) on an isolated Docker bridge network (10.0.0.0/24):
+Requires Docker 28 or newer. This starts two FRR routers, a client and a server:
+ 
+```text
+client (10.0.1.10) -- r1 (AS 65001) == eBGP, 10.0.0.0/24 == r2 (AS 65002) -- server (10.0.2.10)
+```
  
 ```bash
 docker compose up -d
 ```
+ 
+The lab networks use Docker's `nat-unprotected` gateway mode so traffic can cross them through the routers. Run it only on a machine and network you trust.
  
 ### Step 2: Initialize Routing Daemons
 Enable `bgpd`, create the CLI configuration files and start the daemons:
@@ -70,17 +76,6 @@ pip install jinja2 pyyaml
 python deploy.py
 ```
  
-### Step 4: Inject a Test Prefix on Router 1 (manual)
-Create a dummy interface on r1 to simulate a local subnet, then advertise it:
- 
-```bash
-docker exec r1 ip link add dummy0 type dummy
-docker exec r1 ip addr add 192.168.10.1/24 dev dummy0
-docker exec r1 ip link set dummy0 up
-docker exec r1 vtysh -c "configure terminal" -c "router bgp 65001" \
-  -c "address-family ipv4 unicast" -c "network 192.168.10.0/24"
-```
- 
 ---
  
 ## 5. Manual Verification
@@ -91,26 +86,28 @@ Verify that the eBGP session between r1 (10.0.0.10) and r2 (10.0.0.20) reaches t
 `docker exec -it r1 vtysh -c "show ip bgp summary"`
  
 ### 2. Verify Route Table Convergence
-Verify that r2 has learned the 192.168.10.0/24 network via BGP next-hop 10.0.0.10:
+Verify that r1 has learned 10.0.2.0/24 and r2 has learned 10.0.1.0/24:
  
-`docker exec -it r2 vtysh -c "show ip route bgp"`
+```bash
+docker exec r1 vtysh -c "show ip route bgp"
+docker exec r2 vtysh -c "show ip route bgp"
+```
  
 ### 3. Test End-to-End Data Plane Reachability
-Send ICMP echo requests from r2 across the transit link to the simulated LAN interface on r1:
+Ping the server from the client, across both routers:
  
-`docker exec -it r2 ping -c 3 192.168.10.1`
+`docker exec client ping -c 3 10.0.2.10`
  
 ---
  
 ## 6. Continuous Integration Workflow
 The GitHub Actions workflow (`.github/workflows/bgp-ci.yml`) runs on pushes and pull requests to `main`:
  
-* Starts the two routers with Docker Compose on an Ubuntu runner.
-* Runs `deploy.py` to generate and apply the configuration.
-* Fails unless r1's BGP session reaches `Established` (up to 30 attempts, 2 seconds apart).
-* On failure, prints the BGP summary and container logs.
- 
-Route advertisement and ping reachability are manual steps and are not tested in CI.
+* Starts the routers, client and server with Docker Compose on an Ubuntu runner.
+* Runs `deploy.py` to configure BGP and advertise each router's subnet.
+* Fails unless r1's BGP session reaches `Established`.
+* Fails unless each router has a route to the other subnet and the client can ping the server.
+* On failure, prints diagnostic output.
  
 ---
  
@@ -122,5 +119,4 @@ Route advertisement and ping reachability are manual steps and are not tested in
 **Diagnosis:** `show ip bgp summary` showed r1 expecting neighbor AS 65999, which does not match r2's AS in `data.yml`. The container logs did not explain the failure.
  
 **Fix:** `peer_as` for r1 must be 65002. The test branch was not merged.
- 
  
